@@ -36,7 +36,7 @@ Especialista em sobrevivência e combate físico.
 
 **Habilidade: Fúria**
 
-Triplica o dano e a velocidade, além de dobrar a chance de acerto crítico. Em contrapartida, reduz pela metade as resistências positivas. A habilidade dura até o fim do combate e pode ser ativada quando a vida está em 10% ou menos, com o limite aumentando conforme o nível.
+Triplica o dano e a velocidade, além de dobrar a chance de acerto crítico. Em contrapartida, reduz pela metade as resistências positivas. A habilidade dura até o fim do combate e pode ser ativada quando a vida está em 30% ou menos, com o limite aumentando conforme o nível.
 
 ### 🏹 Arqueiro
 
@@ -204,7 +204,7 @@ As habilidades variam conforme a classe e podem consumir mana ou fé, utilizar r
 
 ### Fugir
 
-Não existe uma ação de fuga disponível na interface atual; a progressão é feita por meio das rotas da aventura.
+Durante uma batalha, o botão **Fugir** encerra o combate sem conceder experiência, moedas ou itens e sem avançar a rota; em seguida, o jogador escolhe novamente o caminho.
 
 ## 6. Inimigos e efeitos negativos
 

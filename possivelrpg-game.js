@@ -569,6 +569,9 @@ const QUANTIDADE_SLOTS_SAVE = 4;
 const SALAS_ATE_BOSS = 15;
 const LIMITE_SALAS_ANTES_BOSS = 30;
 const SALAS_POR_ACAMPAMENTO = 5;
+// Limites de sanidade para saves antigos/adulterados (evitam Infinity em escala).
+const NIVEL_MAXIMO = 1000;
+const ANDAR_MAXIMO = 1000;
 const PRECO_ATUALIZAR_LOJA = 5;
 const ITENS_POR_LOJA = 5;
 const RESISTENCIA_MINIMA = -50;
@@ -751,10 +754,18 @@ function prepararInventario(jogador) {
     ? jogador.inventario.filter((id) => ITENS[id])
     : [];
 
-  jogador.level = Math.floor(lerNumeroSeguro(jogador.level, 1, 1));
+  jogador.level = Math.floor(
+    lerNumeroSeguro(jogador.level, 1, 1, NIVEL_MAXIMO),
+  );
   jogador.experiencia = lerNumeroSeguro(jogador.experiencia, 0);
   jogador.ouro = lerNumeroSeguro(jogador.ouro, 0);
   jogador.prata = lerNumeroSeguro(jogador.prata, 0);
+  jogador.pocao_ticks =
+    jogador.pocao_ticks === null || jogador.pocao_ticks === undefined
+      ? null
+      : Number.isFinite(Number(jogador.pocao_ticks))
+        ? Math.max(0, Math.floor(Number(jogador.pocao_ticks)))
+        : null;
   jogador.vida_max = lerNumeroSeguro(
     jogador.vida_max,
     classeBase?.vida_max ?? 100,
@@ -868,10 +879,15 @@ function prepararInventario(jogador) {
           : jogador.fe_max,
       ),
     );
-    jogador.bencao_ativa = Boolean(jogador.bencao_ativa);
   }
-  jogador.almas_invocadas = 0;
-  jogador.furia_ativa = false;
+  jogador.bencao_ativa =
+    jogador.classe === "paladino" && Boolean(jogador.bencao_ativa);
+  jogador.almas_invocadas =
+    jogador.classe === "necromante"
+      ? Math.min(2, Math.max(0, Math.floor(Number(jogador.almas_invocadas) || 0)))
+      : 0;
+  jogador.furia_ativa =
+    jogador.classe === "guerreiro" && Boolean(jogador.furia_ativa);
   jogador.skill_cooldown_salas = Math.max(
     0,
     Math.floor(Number(jogador.skill_cooldown_salas) || 0),
@@ -899,9 +915,12 @@ function prepararInventario(jogador) {
         Math.max(0, Math.floor(Number(jogador.route_step))),
       )
     : 0;
+  jogador.bosses_defeated = Math.floor(
+    lerNumeroSeguro(jogador.bosses_defeated, 0, 0, ANDAR_MAXIMO),
+  );
   jogador.andar = Number.isFinite(Number(jogador.andar))
-    ? Math.max(1, Math.floor(Number(jogador.andar)))
-    : Math.max(1, Math.floor(Number(jogador.bosses_defeated ?? 0)) + 1);
+    ? Math.min(ANDAR_MAXIMO, Math.max(1, Math.floor(Number(jogador.andar))))
+    : Math.max(1, jogador.bosses_defeated + 1);
   jogador.shop_offer_ids = Array.isArray(jogador.shop_offer_ids)
     ? [
         ...new Set(
@@ -1489,6 +1508,52 @@ function xpParaProximoNivel() {
   return Math.round(100 * 1.1 ** (Math.max(1, nivel) - 1));
 }
 
+function normalizarInimigoSalvo(oponente) {
+  const vidaMaxima = Math.max(
+    1,
+    Math.floor(lerNumeroSeguro(oponente.vida_max, 1, 1, 1e12)),
+  );
+  const normalizado = {
+    ...oponente,
+    tipo: typeof oponente.tipo === "string" ? oponente.tipo : "desconhecido",
+    nome: typeof oponente.nome === "string" ? oponente.nome : "Inimigo",
+    level: Math.floor(
+      lerNumeroSeguro(oponente.level, 1, 1, NIVEL_MAXIMO + ANDAR_MAXIMO),
+    ),
+    boss: oponente.boss === true,
+    elite: oponente.elite === true,
+    xp: lerNumeroSeguro(oponente.xp, 0, 0, 1e9),
+    prata: lerNumeroSeguro(oponente.prata, 0, 0, 1e6),
+    ouro: lerNumeroSeguro(oponente.ouro, 0, 0, 1e6),
+    dmg: lerNumeroSeguro(oponente.dmg, 0, 0, 1e9),
+    speed: lerNumeroSeguro(oponente.speed, 0, 0, 1e6),
+    vida_max: vidaMaxima,
+    vida: lerNumeroSeguro(oponente.vida, 0, 0, vidaMaxima),
+  };
+  normalizado.resistencia_fisica = normalizarResistencia(
+    oponente.resistencia_fisica,
+  );
+  normalizado.resistencia_magica = normalizarResistencia(
+    oponente.resistencia_magica,
+  );
+  normalizado.tipo_dano = obterTipoDanoInimigo(normalizado);
+  normalizado.veneno =
+    oponente.veneno &&
+    Number.isFinite(Number(oponente.veneno.dano)) &&
+    Number(oponente.veneno.dano) > 0 &&
+    Number.isFinite(Number(oponente.veneno.turnos)) &&
+    Number(oponente.veneno.turnos) > 0
+      ? {
+          dano: Math.min(1e9, Math.max(0, Number(oponente.veneno.dano))),
+          turnos: Math.min(
+            99,
+            Math.max(1, Math.floor(Number(oponente.veneno.turnos))),
+          ),
+        }
+      : null;
+  return normalizado;
+}
+
 function restaurarCombateSalvo(estado = player?.combat_state) {
   if (
     !player ||
@@ -1510,14 +1575,7 @@ function restaurarCombateSalvo(estado = player?.combat_state) {
   );
   if (inimigosValidos.length === 0) return false;
 
-  inimigos = inimigosValidos.map((oponente) => ({
-    ...oponente,
-    vida: Number(oponente.vida),
-    vida_max: Number(oponente.vida_max),
-    resistencia_fisica: normalizarResistencia(oponente.resistencia_fisica),
-    resistencia_magica: normalizarResistencia(oponente.resistencia_magica),
-    tipo_dano: obterTipoDanoInimigo(oponente),
-  }));
+  inimigos = inimigosValidos.map(normalizarInimigoSalvo);
   if (inimigos.every((oponente) => oponente.vida <= 0)) {
     inimigos = [];
     inimigosDerrotados = [];
@@ -1569,21 +1627,6 @@ function restaurarCombateSalvo(estado = player?.combat_state) {
   interfaceJogo.routeOptions.hidden = false;
   document.querySelector(".game-grid").hidden = false;
 
-  const sprites = {
-    zumbi: "🧟",
-    slime: "🟢",
-    goblin: "👺",
-    esqueleto: "💀",
-    orc: "👹",
-    mago_inimigo: "🧙",
-    aranha_gigante: "🕷️",
-    troll: "🧌",
-    boss: "🐉",
-  };
-  interfaceJogo.enemyArt.textContent =
-    inimigo.boss && inimigo.nome === "Hidra"
-      ? "🐍"
-      : (sprites[inimigo.tipo] ?? "👾");
   definirArteInimigo(interfaceJogo.enemyArt, inimigo);
   interfaceJogo.encounterKind.textContent = inimigos.some(
     (oponente) => oponente.boss,
@@ -1876,22 +1919,6 @@ function criarInimigo(tipoEncontro = "combate") {
   inimigosDerrotados = [];
   debuffsAplicadosNoTurno = new Set();
 
-  const sprites = {
-    zumbi: "🧟",
-    slime: "🟢",
-    goblin: "👺",
-    esqueleto: "💀",
-    orc: "👹",
-    mago_inimigo: "🧙",
-    aranha_gigante: "🕷️",
-    troll: "🧌",
-    boss: "🐉",
-  };
-
-  interfaceJogo.enemyArt.textContent =
-    ehChefe && inimigo.nome === "Hidra"
-      ? "🐍"
-      : (sprites[inimigo.tipo] ?? "👾");
   definirArteInimigo(interfaceJogo.enemyArt, inimigo);
   interfaceJogo.encounterKind.textContent = ehChefe
     ? "CHEFE"
@@ -1980,7 +2007,6 @@ function novaRun() {
   );
 
   player.vida_atual = player.vida_max;
-  player.experiencia = 0;
   player.curas_atual = player.curas_max;
   player.ouro = 0;
   player.prata = 0;
@@ -1991,8 +2017,10 @@ function novaRun() {
   player.pocoes_mana_loja = 0;
   player.pocoes_mana_loja_max = 0;
   player.shop_offer_ids = [];
+  player.shop_offers_initialized = false;
   player.shop_refresh_count = 0;
   player.andar = 1;
+  player.bosses_defeated = 0;
   player.skill_cooldown_salas = 0;
   player.furia_ativa = false;
   player.bencao_ativa = false;
@@ -2059,11 +2087,11 @@ function concluirVitoria() {
     0,
   );
   const prataTotal = inimigosDerrotados.reduce(
-    (total, derrotado) => total + derrotado.prata,
+    (total, derrotado) => total + (Number(derrotado.prata) || 0),
     0,
   );
   const ouroTotal = inimigosDerrotados.reduce(
-    (total, derrotado) => total + derrotado.ouro,
+    (total, derrotado) => total + (Number(derrotado.ouro) || 0),
     0,
   );
   player.experiencia = (Number(player.experiencia) || 0) + xpTotal;
@@ -2328,7 +2356,7 @@ function aplicarEfeitoDoInimigo(oponente) {
       () => aplicarDebuffJogador("pegajoso", "Pegajoso", 2, 0, 0.75),
       () =>
         aplicarDebuffJogador("veneno", "Veneno", 3, player.vida_max * 0.025),
-      () => aplicarDebuffJogador("lentidao", "LentidÃ£o", 2, 0, 0.75),
+      () => aplicarDebuffJogador("lentidao", "Lentidão", 2, 0, 0.75),
       () =>
         aplicarDebuffJogador(
           "sangramento",
@@ -2374,6 +2402,7 @@ function aplicarEfeitoDoInimigo(oponente) {
 }
 
 function finalizarDerrota() {
+  batalhaAtiva = false;
   defendendo = false;
   player.vida_atual = 0;
   player.bencao_ativa = false;
@@ -2541,6 +2570,44 @@ function registrarDerrotaInimigo(alvo) {
   }
 }
 
+function aplicarVenenoInimigo(alvo, arma) {
+  const dano = Number(arma?.veneno_dano) || 0;
+  if (!alvo || alvo.vida <= 0 || dano <= 0) return;
+  const turnos = Math.max(1, Math.floor(Number(arma.veneno_duration) || 1));
+  alvo.veneno = { dano, turnos };
+  registrarMensagem(
+    `${alvo.nome} foi envenenado: ${dano} de dano por turno durante ${turnos} turno(s).`,
+  );
+}
+
+// Retorna true se o veneno derrotou todos os inimigos.
+function processarVenenoInimigos() {
+  for (const alvo of inimigos) {
+    if (alvo.vida <= 0) continue;
+    const veneno = alvo.veneno;
+    if (!veneno || !(Number(veneno.turnos) > 0)) {
+      if (veneno) delete alvo.veneno;
+      continue;
+    }
+    const dano = Math.min(Math.max(0, Number(veneno.dano) || 0), alvo.vida);
+    if (dano > 0) {
+      alvo.vida -= dano;
+      registrarMensagem(
+        `${alvo.nome} sofreu ${Math.ceil(dano)} de dano por veneno (${veneno.turnos} turno(s) restante(s)).`,
+      );
+    }
+    veneno.turnos -= 1;
+    if (veneno.turnos <= 0) {
+      delete alvo.veneno;
+      registrarMensagem(`O veneno em ${alvo.nome} acabou.`);
+    }
+    if (alvo.vida <= 0) {
+      registrarDerrotaInimigo(alvo);
+    }
+  }
+  return inimigos.every((alvo) => alvo.vida <= 0);
+}
+
 function causarDanoInimigo(
   alvo,
   dano,
@@ -2649,7 +2716,7 @@ function executarAcaoJogador(acao) {
   if (acao === "furia") {
     player.furia_ativa = true;
     registrarMensagem(
-      "Você ativou Fúria até o fim do combate: dano e velocidade dobrados, resistências pela metade.",
+      "Você ativou Fúria até o fim do combate: dano e velocidade triplicados, chance crítica dobrada e resistências positivas pela metade.",
     );
     return false;
   }
@@ -2777,6 +2844,7 @@ function executarAcaoJogador(acao) {
           ),
         );
       }
+      aplicarVenenoInimigo(alvo, arma);
     }
     alvosMultishotSelecionados.clear();
 
@@ -2790,7 +2858,11 @@ function executarAcaoJogador(acao) {
         );
       }
     }
-    if (player.bencao_ativa && danoTotalCausado > 0) {
+    if (
+      player.classe === "paladino" &&
+      player.bencao_ativa &&
+      danoTotalCausado > 0
+    ) {
       const cura = Math.min(
         player.vida_max - player.vida_atual,
         danoTotalCausado * classe_paladino.bencao.roubo_vida,
@@ -3015,6 +3087,24 @@ function jogarTurno(acao) {
   }
 
   if (!batalhaAtiva) return;
+
+  if (processarVenenoInimigos()) {
+    inimigo = inimigosDerrotados[inimigosDerrotados.length - 1] ?? inimigo;
+    defendendo = false;
+    if (acao !== "pocao_mana" && acao !== "pocao_mana_loja") {
+      avancarEfeitoPocao();
+    }
+    regenerarManaPorTurno();
+    concluirVitoria();
+    return;
+  }
+
+  if (inimigo?.vida <= 0) {
+    inimigo = inimigos.find((oponente) => oponente.vida > 0) ?? inimigo;
+    if (inimigo.vida > 0) {
+      interfaceJogo.message.textContent = `${inimigo.nome} é o próximo alvo.`;
+    }
+  }
 
   finalizarDuracaoDebuffs();
 

@@ -969,6 +969,13 @@ function finalizarBatalha() {
   interfaceJogo.shopHeal.disabled = true;
   interfaceJogo.manaPotion.disabled = true;
   interfaceJogo.shopManaPotion.disabled = true;
+  interfaceJogo.warriorSkill.disabled = true;
+  interfaceJogo.archerSkill.disabled = true;
+  interfaceJogo.mageSkill.disabled = true;
+  interfaceJogo.necromancerSteal.disabled = true;
+  interfaceJogo.necromancerSummon.disabled = true;
+  interfaceJogo.paladinSkill.disabled = true;
+  interfaceJogo.paladinBlessing.disabled = true;
 
   atualizarBotaoBatalha();
   interfaceJogo.restart.hidden = true;
